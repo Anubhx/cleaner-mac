@@ -207,3 +207,11 @@ CleanerMac adopts proven macOS safety and scanning patterns pioneered by:
 
 All Swift modules, checkpointed scanning logic, preview providers, and SwiftUI interfaces in CleanerMac are written originally from scratch.
 
+
+## Widget (WidgetKit extension)
+
+`Sources/CleanerWidget` is a sandboxed WidgetKit extension (`CleanerMac.app/Contents/PlugIns/CleanerWidget.appex`, built as an executable entering through `_NSExtensionMain` and embedded by `scripts/package-app.sh`).
+
+- **Data flow:** the app publishes aggregate-only totals (no file names or paths) via `WidgetSnapshotPublisher` to `~/Library/Application Support/CleanerMac/Widget/widget-snapshot.json` whenever the scan snapshot or Trash history changes (`WidgetPublishing*` decorators in `Sources/CleanerApp/WidgetPublishing.swift`), then calls `WidgetCenter.reloadAllTimelines()`.
+- **Sandbox access:** the extension has a read-only home-relative exception for that one folder (`Resources/CleanerWidget.entitlements`). Disk usage is read live by the widget; everything else comes from the snapshot.
+- **Actions:** `cleanermac://scan` starts a read-only scan, `cleanermac://open` opens the app (`WidgetDeepLink`).
