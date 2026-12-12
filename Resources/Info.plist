@@ -19,7 +19,7 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.0.0</string>
+    <string>2.1.0</string>
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
@@ -42,6 +42,17 @@
     <string>CleanerMac scans removable drives only when you explicitly add a folder from an external volume to Scan Roots to find duplicate, large, or old files.</string>
     <key>NSNetworkVolumesUsageDescription</key>
     <string>CleanerMac scans network shares only when you explicitly add a folder from a mounted network volume to Scan Roots to find duplicate, large, or old files.</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>io.cleanermac.app.widget-link</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>cleanermac</string>
+            </array>
+        </dict>
+    </array>
     <key>NSHumanReadableCopyright</key>
     <string>Copyright © 2026 Anubhav Raj. All rights reserved.</string>
 </dict>

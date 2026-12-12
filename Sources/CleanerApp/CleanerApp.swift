@@ -10,6 +10,12 @@ final class CleanerAppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        Task { @MainActor in
+            WidgetLinkRouter.shared.receive(urls)
+        }
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag {
             let mainWindow = NSApp.windows.first(where: {
@@ -34,6 +40,7 @@ struct CleanerMacApp: App {
     @State private var store: CleanerWorkspaceStore
     @State private var welcomeController: WelcomeWindowController
     @State private var didEvaluateFirstLaunchWelcome = false
+    private let widgetPublishing: WidgetPublishing
 
     init() {
         InstrumentSerifFontRegistrar.registerBundledFonts()
@@ -42,13 +49,16 @@ struct CleanerMacApp: App {
         let executor = DeletionExecutor()
         let historyStore = CleanHistoryStore()
         let snapshotStore = ScanSnapshotStore()
+        let widgetPublishing = WidgetPublishing(
+            publisher: WidgetSnapshotPublisher(snapshotStore: snapshotStore, historyStore: historyStore)
+        )
         let settingsStore = UserSettingsStore()
         let permissionChecker = SystemFullDiskAccessChecker()
         let workspaceStore = CleanerWorkspaceStore(
             scanner: coordinator,
             deleter: executor,
-            historyStore: historyStore,
-            snapshotStore: snapshotStore,
+            historyStore: WidgetPublishingHistoryStore(base: historyStore, widget: widgetPublishing),
+            snapshotStore: WidgetPublishingSnapshotStore(base: snapshotStore, widget: widgetPublishing),
             settingsStore: settingsStore,
             checkpointStore: checkpointStore,
             previewService: PreviewService(),
@@ -71,6 +81,7 @@ struct CleanerMacApp: App {
         workspaceStore.onPermissionStatusDidChange = { [weak controller] status in
             controller?.model.syncPermissionStatus(status)
         }
+        self.widgetPublishing = widgetPublishing
         _store = State(initialValue: workspaceStore)
         _welcomeController = State(initialValue: controller)
     }
@@ -83,6 +94,11 @@ struct CleanerMacApp: App {
                     await store.loadInitialHistory()
                     await store.loadInitialSnapshot()
                     await store.loadInitialCheckpoint()
+                    WidgetLinkRouter.shared.install { [store] link in
+                        guard link == .scan, !store.isScanning else { return }
+                        Task { await store.startScan() }
+                    }
+                    await widgetPublishing.refresh()
                 }
                 .onAppear {
                     guard !didEvaluateFirstLaunchWelcome else { return }

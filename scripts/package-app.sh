@@ -9,6 +9,9 @@ MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
 
 ENTITLEMENTS_FILE="$ROOT_DIR/Resources/CleanerMac.entitlements"
+WIDGET_APPEX="$CONTENTS_DIR/PlugIns/CleanerWidget.appex"
+WIDGET_INFO_PLIST="$ROOT_DIR/Resources/CleanerWidget-Info.plist"
+WIDGET_ENTITLEMENTS_FILE="$ROOT_DIR/Resources/CleanerWidget.entitlements"
 SIGN_IDENTITY="-"
 
 if ! command -v codesign >/dev/null 2>&1; then
@@ -20,9 +23,11 @@ cd "$ROOT_DIR"
 
 echo "Building CleanerApp (arm64) in release configuration..."
 swift build -c release --arch arm64 --product CleanerApp
+swift build -c release --arch arm64 --product CleanerWidget
 
 BIN_PATH="$(swift build -c release --arch arm64 --show-bin-path)"
 EXECUTABLE="$BIN_PATH/CleanerApp"
+WIDGET_EXECUTABLE="$BIN_PATH/CleanerWidget"
 
 ICON_FILE="$ROOT_DIR/Resources/CleanerMac.icns"
 
@@ -41,7 +46,16 @@ if [[ ! -f "$ENTITLEMENTS_FILE" ]]; then
   exit 1
 fi
 
+for widget_input in "$WIDGET_EXECUTABLE" "$WIDGET_INFO_PLIST" "$WIDGET_ENTITLEMENTS_FILE"; do
+  if [[ ! -f "$widget_input" ]]; then
+    echo "Error: Widget input not found at $widget_input" >&2
+    exit 1
+  fi
+done
+
 plutil -lint "$ENTITLEMENTS_FILE" >/dev/null
+plutil -lint "$WIDGET_INFO_PLIST" >/dev/null
+plutil -lint "$WIDGET_ENTITLEMENTS_FILE" >/dev/null
 
 rm -rf "$APP_BUNDLE"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR/Fonts"
@@ -50,6 +64,12 @@ cp "$EXECUTABLE" "$MACOS_DIR/CleanerApp"
 chmod +x "$MACOS_DIR/CleanerApp"
 cp "$ROOT_DIR/Resources/Info.plist" "$CONTENTS_DIR/Info.plist"
 cp "$ICON_FILE" "$RESOURCES_DIR/CleanerMac.icns"
+
+# WidgetKit extension: CleanerMac.app/Contents/PlugIns/CleanerWidget.appex
+mkdir -p "$WIDGET_APPEX/Contents/MacOS"
+cp "$WIDGET_EXECUTABLE" "$WIDGET_APPEX/Contents/MacOS/CleanerWidget"
+chmod +x "$WIDGET_APPEX/Contents/MacOS/CleanerWidget"
+cp "$WIDGET_INFO_PLIST" "$WIDGET_APPEX/Contents/Info.plist"
 
 plutil -lint "$CONTENTS_DIR/Info.plist" >/dev/null
 
@@ -64,7 +84,7 @@ SIGN_COMMON_ARGS=(--force --sign "$SIGN_IDENTITY")
 MAIN_EXECUTABLE="$MACOS_DIR/CleanerApp"
 
 while IFS= read -r -d '' candidate; do
-  if [[ "$candidate" == "$MAIN_EXECUTABLE" ]]; then
+  if [[ "$candidate" == "$MAIN_EXECUTABLE" || "$candidate" == "$WIDGET_APPEX/"* ]]; then
     continue
   fi
   if file -b "$candidate" | grep -q "Mach-O"; then
@@ -76,8 +96,15 @@ while IFS= read -r -d '' candidate; do
   fi
 done < <(find "$CONTENTS_DIR" -type f ! -path "$CONTENTS_DIR/_CodeSignature/*" -print0 | LC_ALL=C sort -z)
 
+# The widget extension must be sandboxed, so it is signed with its own entitlements (never the app's).
+codesign "${SIGN_COMMON_ARGS[@]}" \
+  --options runtime \
+  --entitlements "$WIDGET_ENTITLEMENTS_FILE" \
+  "$WIDGET_APPEX"
+
 while IFS= read -r -d '' bundle_item; do
   [[ -n "$bundle_item" ]] || continue
+  [[ "$bundle_item" == "$WIDGET_APPEX" ]] && continue
   codesign "${SIGN_COMMON_ARGS[@]}" --options runtime "$bundle_item"
 done < <(
   find "$CONTENTS_DIR" -depth \
@@ -91,6 +118,11 @@ codesign "${SIGN_COMMON_ARGS[@]}" \
   "$APP_BUNDLE"
 
 codesign --verify --deep --strict --verbose=4 "$APP_BUNDLE" >/dev/null
+
+if ! codesign -d --entitlements - "$WIDGET_APPEX" 2>/dev/null | grep -q "com.apple.security.app-sandbox"; then
+  echo "Error: Widget extension is missing the App Sandbox entitlement." >&2
+  exit 1
+fi
 
 SIGN_DETAILS="$(codesign -dvvv "$APP_BUNDLE" 2>&1)"
 if ! grep -Eq "flags=.*\(.*runtime.*\)" <<<"$SIGN_DETAILS"; then

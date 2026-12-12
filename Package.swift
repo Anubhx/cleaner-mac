@@ -13,6 +13,7 @@ let package = Package(
         .library(name: "CleanerPreview", targets: ["CleanerPreview"]),
         .library(name: "CleanerUI", targets: ["CleanerUI"]),
         .executable(name: "CleanerApp", targets: ["CleanerApp"]),
+        .executable(name: "CleanerWidget", targets: ["CleanerWidget"]),
     ],
     targets: [
         .target(
@@ -47,6 +48,16 @@ let package = Package(
                 "CleanerUI",
             ],
             path: "Sources/CleanerApp"
+        ),
+        // WidgetKit app extension. SwiftPM has no appex product type, so this is built as an executable that
+        // enters through `_NSExtensionMain`; scripts/package-app.sh embeds it as CleanerMac.app/Contents/PlugIns.
+        .executableTarget(
+            name: "CleanerWidget",
+            dependencies: ["CleanerCore", "CleanerSystem"],
+            path: "Sources/CleanerWidget",
+            linkerSettings: [
+                .unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])
+            ]
         ),
         .testTarget(
             name: "CleanerCoreTests",
